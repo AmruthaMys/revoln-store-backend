@@ -15,7 +15,7 @@ export class EmailService {
     template: string,
     context?: Record<string, unknown> | object,
   ) {
-    this.logger.log(`Sending email to ${to} with template ${template}`);
+    this.logger.log(`Sending email with template ${template}.`);
 
     return this.mailerService.sendMail({
       to,
@@ -39,6 +39,17 @@ export class EmailService {
     return this.sendTemplateEmail(to, 'Reset your REVOLN password', 'password-reset', {
       firstName,
       resetUrl,
+    });
+  }
+
+  async sendEmailVerificationEmail(
+    to: string,
+    firstName: string,
+    verificationUrl: string,
+  ) {
+    return this.sendTemplateEmail(to, 'Verify your REVOLN email', 'email-verification', {
+      firstName,
+      verificationUrl,
     });
   }
 

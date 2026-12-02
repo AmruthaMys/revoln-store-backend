@@ -5,15 +5,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { RoleType } from '@prisma/client';
 import { ROLES_KEY } from './roles.decorator';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
+  constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
     const requiredRoles =
-      this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
+      this.reflector.getAllAndOverride<RoleType[]>(ROLES_KEY, [
         context.getHandler(),
         context.getClass(),
       ]);
@@ -22,7 +23,9 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<{
+      user?: { role?: RoleType };
+    }>();
 
     const user = request.user;
 
@@ -30,7 +33,7 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException();
     }
 
-    if (!requiredRoles.includes(user.role)) {
+    if (!user.role || !requiredRoles.includes(user.role)) {
       throw new ForbiddenException(
         'You do not have permission to access this resource',
       );

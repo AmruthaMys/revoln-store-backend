@@ -2,13 +2,15 @@ import {
     Injectable,
     NotFoundException,
     BadRequestException,
+    ConflictException,
 } from '@nestjs/common';
 
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddToCartDto } from './dto/add-to-cart.dto';
 import { UpdateCartDto } from './dto/update-cart.dto';
 import { ApplyCouponDto } from './dto/apply-coupon.dto';
-import { DiscountType } from '@prisma/client';
+import { calculateDiscount, fromMinorUnits, toMinorUnits } from '../common/money';
 
 @Injectable()
 export class CartService {
@@ -16,81 +18,112 @@ export class CartService {
         private readonly prisma: PrismaService,
     ) { }
 
+    private async lockUserCart(tx: Prisma.TransactionClient, userId: string) {
+        const users = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+        `);
+        if (!users.length) throw new NotFoundException('User not found');
+    }
+
+    private async withSerializableRetry<T>(
+        operation: (tx: Prisma.TransactionClient) => Promise<T>,
+    ): Promise<T> {
+        const maxAttempts = 3;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+            try {
+                return await this.prisma.$transaction(operation, {
+                    isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                });
+            } catch (error) {
+                const code = typeof error === 'object' && error !== null && 'code' in error
+                    ? (error as { code?: unknown }).code
+                    : undefined;
+                const retryable = code === 'P2034' || code === 'P2002';
+
+                if (!retryable) throw error;
+                if (attempt === maxAttempts) {
+                    throw new ConflictException('The cart changed while processing. Please retry.');
+                }
+            }
+        }
+
+        throw new ConflictException('The cart changed while processing. Please retry.');
+    }
+
     async addToCart(
         userId: string,
         addToCartDto: AddToCartDto,
     ) {
-        const product = await this.prisma.product.findUnique({
-            where: {
-                id: addToCartDto.productId,
-            },
-        });
-
-        if (!product) {
-            throw new NotFoundException(
-                'Product not found',
-            );
+        if (!Number.isSafeInteger(addToCartDto.quantity) || addToCartDto.quantity < 1) {
+            throw new BadRequestException('Quantity must be a positive integer');
         }
 
-        if (!product.isActive) {
-            throw new BadRequestException(
-                'Product is inactive',
-            );
-        }
+        return this.withSerializableRetry(async (tx) => {
+            await this.lockUserCart(tx, userId);
+            const product = await tx.product.findUnique({
+                where: { id: addToCartDto.productId },
+            });
 
-        if (product.stock < addToCartDto.quantity) {
-            throw new BadRequestException(
-                'Insufficient stock',
-            );
-        }
+            if (!product) throw new NotFoundException('Product not found');
+            if (!product.isActive) throw new BadRequestException('Product is inactive');
 
-        const existingCartItem =
-            await this.prisma.cartItem.findUnique({
+            const variants = await tx.productVariant.findMany({
+                where: { productId: product.id },
+                select: { id: true, size: true, stock: true, isActive: true },
+            });
+            let variant: (typeof variants)[number] | null = null;
+            if (variants.length > 0 && !addToCartDto.variantId) {
+                throw new BadRequestException('Select a size before adding this product to your cart');
+            }
+            if (addToCartDto.variantId) {
+                variant = variants.find((item) => item.id === addToCartDto.variantId) ?? null;
+                if (!variant || !variant.isActive) {
+                    throw new BadRequestException('This product size is unavailable');
+                }
+            }
+
+            const availableStock = variants.length > 0
+                ? variant?.stock ?? 0
+                : product.stock;
+            const existingCartItem = await tx.cartItem.findFirst({
                 where: {
-                    userId_productId: {
-                        userId,
-                        productId: addToCartDto.productId,
-                    },
+                    userId,
+                    productId: addToCartDto.productId,
+                    variantId: variant?.id ?? null,
                 },
             });
 
-        if (existingCartItem) {
-            return this.prisma.cartItem.update({
-                where: {
-                    id: existingCartItem.id,
-                },
+            if (existingCartItem) {
+                const resultingQuantity = existingCartItem.quantity + addToCartDto.quantity;
+                if (existingCartItem.quantity > availableStock || resultingQuantity > availableStock) {
+                    throw new BadRequestException('Insufficient stock');
+                }
+
+                return tx.cartItem.update({
+                    where: { id: existingCartItem.id },
+                    data: { quantity: { increment: addToCartDto.quantity }, version: { increment: 1 } },
+                    include: { product: true, variant: true },
+                });
+            }
+
+            if (availableStock < addToCartDto.quantity) {
+                throw new BadRequestException('Insufficient stock');
+            }
+
+            return tx.cartItem.create({
                 data: {
-                    quantity:
-                        existingCartItem.quantity +
-                        addToCartDto.quantity,
+                    quantity: addToCartDto.quantity,
+                    ...(variant ? { variant: { connect: { id: variant.id } } } : {}),
+                    user: { connect: { id: userId } },
+                    product: { connect: { id: addToCartDto.productId } },
                 },
-                include: {
-                    product: true,
-                },
+                include: { product: true, variant: true },
             });
-        }
-
-        return this.prisma.cartItem.create({
-            data: {
-                quantity: addToCartDto.quantity,
-                user: {
-                    connect: {
-                        id: userId,
-                    },
-                },
-                product: {
-                    connect: {
-                        id: addToCartDto.productId,
-                    },
-                },
-            },
-            include: {
-                product: true,
-            },
         });
     }
 
-    async getMyCart(userId: string) {
+    async getMyCart(userId: string, includeUnavailable = false) {
 
         const cartItems = await this.prisma.cartItem.findMany({
             where: {
@@ -105,47 +138,73 @@ export class CartService {
                                 name: true,
                             },
                         },
+                        variants: true,
                     },
                 },
+                variant: true,
             },
             orderBy: {
                 createdAt: 'desc',
             },
         });
-        const inactive = cartItems.find(
-            item => !item.product.isActive,
+        const inactive = cartItems.find((item) =>
+            !item.product.isActive || (item.variant && !item.variant.isActive),
         );
 
-        if (inactive) {
+        if (inactive && !includeUnavailable) {
             throw new BadRequestException(
-                `${inactive.product.name} is no longer available`,
+                inactive.variant
+                    ? `${inactive.product.name} in size ${inactive.variant.size} is no longer available`
+                    : `${inactive.product.name} is no longer available`,
             );
         }
-        let subtotal = 0;
+        let subtotalCents = 0;
         let totalItems = 0;
 
-        const outOfStock = cartItems.find(
-            item => item.quantity > item.product.stock,
+        const missingVariant = cartItems.find((item) =>
+            item.product.variants.length > 0 && !item.variant,
         );
-
-        if (outOfStock) {
+        if (missingVariant && !includeUnavailable) {
             throw new BadRequestException(
-                `${outOfStock.product.name} has insufficient stock`,
+                `${missingVariant.product.name} needs a size selection. Remove it and add the product again.`,
+            );
+        }
+
+        const outOfStock = cartItems.find((item) => {
+            const availableStock = item.product.variants.length > 0
+                ? item.variant?.stock ?? 0
+                : item.product.stock;
+            return item.quantity > availableStock;
+        });
+        if (outOfStock && !includeUnavailable) {
+            throw new BadRequestException(
+                outOfStock.variant
+                    ? `${outOfStock.product.name} in size ${outOfStock.variant.size} has insufficient stock`
+                    : `${outOfStock.product.name} has insufficient stock`,
             );
         }
 
         const items = cartItems.map((item) => {
-            const price = Number(item.product.price);
-            const itemTotal = price * item.quantity;
+            const itemTotalCents = toMinorUnits(item.product.price) * item.quantity;
+            const itemTotal = fromMinorUnits(itemTotalCents);
 
-            subtotal += itemTotal;
+            subtotalCents += itemTotalCents;
             totalItems += item.quantity;
 
             return {
                 id: item.id,
                 quantity: item.quantity,
                 itemTotal,
-                product: item.product,
+                variant: item.variant,
+                product: item.product.variants.length > 0
+                    ? {
+                        ...item.product,
+                        stock: item.product.variants.reduce(
+                            (total, variant) => total + (variant.isActive ? variant.stock : 0),
+                            0,
+                        ),
+                    }
+                    : item.product,
             };
         });
 
@@ -153,7 +212,7 @@ export class CartService {
             items,
             summary: {
                 totalItems,
-                subtotal,
+                subtotal: fromMinorUnits(subtotalCents),
             },
         };
     }
@@ -163,53 +222,46 @@ export class CartService {
         cartItemId: string,
         updateCartDto: UpdateCartDto,
     ) {
-        const cartItem = await this.prisma.cartItem.findFirst({
-            where: {
-                id: cartItemId,
-                userId,
-            },
-            include: {
-                product: true,
-            },
-        });
-
-        if (!cartItem) {
-            throw new NotFoundException('Cart item not found');
+        if (!Number.isSafeInteger(updateCartDto.quantity) || updateCartDto.quantity < 1) {
+            throw new BadRequestException('Quantity must be a positive integer');
         }
 
-        if (updateCartDto.quantity > cartItem.product.stock) {
-            throw new BadRequestException('Insufficient stock');
-        }
+        return this.withSerializableRetry(async (tx) => {
+            await this.lockUserCart(tx, userId);
+            const cartItem = await tx.cartItem.findFirst({
+                where: { id: cartItemId, userId },
+                include: { product: { include: { variants: { select: { id: true } } } }, variant: true },
+            });
 
-        return this.prisma.cartItem.update({
-            where: {
-                id: cartItemId,
-            },
-            data: {
-                quantity: updateCartDto.quantity,
-            },
-            include: {
-                product: true,
-            },
+            if (!cartItem) throw new NotFoundException('Cart item not found');
+            if (!cartItem.product.isActive) throw new BadRequestException('Product is inactive');
+            if (cartItem.product.variants.length > 0 && !cartItem.variant) {
+                throw new BadRequestException('This cart item needs a size selection. Remove it and add the product again.');
+            }
+            if (cartItem.variant && !cartItem.variant.isActive) {
+                throw new BadRequestException(`Size ${cartItem.variant.size} is no longer available`);
+            }
+            const availableStock = cartItem.product.variants.length > 0
+                ? cartItem.variant?.stock ?? 0
+                : cartItem.product.stock;
+            if (updateCartDto.quantity > availableStock) {
+                throw new BadRequestException('Insufficient stock');
+            }
+
+            return tx.cartItem.update({
+                where: { id: cartItem.id },
+                data: { quantity: updateCartDto.quantity, version: { increment: 1 } },
+                include: { product: true, variant: true },
+            });
         });
     }
 
     async removeCartItem(userId: string, cartItemId: string) {
-        const cartItem = await this.prisma.cartItem.findFirst({
-            where: {
-                id: cartItemId,
-                userId,
-            },
-        });
-
-        if (!cartItem) {
-            throw new NotFoundException('Cart item not found');
-        }
-
-        await this.prisma.cartItem.delete({
-            where: {
-                id: cartItemId,
-            },
+        await this.withSerializableRetry(async (tx) => {
+            await this.lockUserCart(tx, userId);
+            const cartItem = await tx.cartItem.findFirst({ where: { id: cartItemId, userId } });
+            if (!cartItem) throw new NotFoundException('Cart item not found');
+            await tx.cartItem.delete({ where: { id: cartItem.id } });
         });
 
         return {
@@ -218,10 +270,9 @@ export class CartService {
     }
 
     async clearCart(userId: string) {
-        await this.prisma.cartItem.deleteMany({
-            where: {
-                userId,
-            },
+        await this.withSerializableRetry(async (tx) => {
+            await this.lockUserCart(tx, userId);
+            await tx.cartItem.deleteMany({ where: { userId } });
         });
 
         return {
@@ -259,39 +310,28 @@ export class CartService {
             throw new BadRequestException('Coupon has expired');
         }
 
-        if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) {
+        if (coupon.usageLimit !== null && coupon.usedCount + (coupon.reservedCount ?? 0) >= coupon.usageLimit) {
             throw new BadRequestException('Coupon usage limit reached');
         }
 
-        if (coupon.minimumOrder && cart.summary.subtotal < Number(coupon.minimumOrder)) {
+        if (
+            coupon.minimumOrder !== null && coupon.minimumOrder !== undefined &&
+            toMinorUnits(cart.summary.subtotal) < toMinorUnits(coupon.minimumOrder)
+        ) {
             throw new BadRequestException(
                 `Minimum order amount of ${coupon.minimumOrder} is required`,
             );
         }
 
-        let discount = 0;
-
-        if (coupon.discountType === DiscountType.PERCENTAGE) {
-            discount = Number(
-                (
-                    (cart.summary.subtotal *
-                        Number(coupon.discountValue)) /
-                    100
-                ).toFixed(2),
-            ); if (coupon.maximumDiscount && discount > Number(coupon.maximumDiscount)) {
-                discount = Number(coupon.maximumDiscount);
-            }
-        } else {
-            // FIXED discount
-            discount = Number(coupon.discountValue);
-        }
-
-        // Ensure discount does not exceed subtotal
-        if (discount > cart.summary.subtotal) {
-            discount = cart.summary.subtotal;
-        }
-
-        const total = cart.summary.subtotal - discount;
+        const discount = calculateDiscount(
+            cart.summary.subtotal,
+            coupon.discountType,
+            coupon.discountValue,
+            coupon.maximumDiscount,
+        );
+        const total = fromMinorUnits(
+            toMinorUnits(cart.summary.subtotal) - toMinorUnits(discount),
+        );
 
         return {
             message: 'Coupon applied successfully',

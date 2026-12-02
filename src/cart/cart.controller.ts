@@ -45,7 +45,7 @@ export class CartController {
     }
     @Get()
     getMyCart(@Req() req: any) {
-        return this.cartService.getMyCart(req.user.userId);
+        return this.cartService.getMyCart(req.user.userId, true);
     }
 
     @Patch(':id')

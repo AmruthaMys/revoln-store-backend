@@ -105,9 +105,6 @@ export class AddressService {
         'Address not found',
       );
     }
-console.log('Address UserId :', address?.userId);
-console.log('Logged UserId  :', userId);
-console.log(address?.userId === userId);
     if (address.userId !== userId) {
       throw new ForbiddenException(
         'You are not allowed to access this address',

@@ -39,6 +39,10 @@ lerna-debug.log*
 .env
 .env.development.local
 .env.test.local
+.env.integration.local
+.env.integration-fresh.local
+.env.checkout-integration.local
+.env.migration-rehearsal.local
 .env.production.local
 .env.local
 

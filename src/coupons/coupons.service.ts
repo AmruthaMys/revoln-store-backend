@@ -32,15 +32,6 @@ export class CouponsService {
 
         let maximumDiscount = dto.maximumDiscount;
 
-        if (
-            dto.discountType === DiscountType.PERCENTAGE &&
-            maximumDiscount == null
-        ) {
-            throw new BadRequestException(
-                'maximumDiscount is required for percentage coupons',
-            );
-        }
-
         if (dto.discountType === DiscountType.FIXED) {
             maximumDiscount = undefined;
         }
@@ -59,7 +50,7 @@ export class CouponsService {
                 discountType: dto.discountType,
                 discountValue: dto.discountValue,
                 minimumOrder: dto.minimumOrder,
-                maximumDiscount: dto.maximumDiscount,
+                maximumDiscount,
                 usageLimit: dto.usageLimit,
                 startDate: new Date(dto.startDate),
                 endDate: new Date(dto.endDate),
@@ -178,7 +169,7 @@ export class CouponsService {
         }
 
         if (discountType === DiscountType.FIXED) {
-            maximumDiscount == undefined ;
+            maximumDiscount = null;
         }
 
         const updatedCoupon = await this.prisma.coupon.update({

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AddressController } from './address.controller';
+import { AddressService } from './address.service';
 
 describe('AddressController', () => {
   let controller: AddressController;
@@ -7,6 +8,12 @@ describe('AddressController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AddressController],
+      providers: [
+        {
+          provide: AddressService,
+          useValue: {},
+        },
+      ],
     }).compile();
 
     controller = module.get<AddressController>(AddressController);

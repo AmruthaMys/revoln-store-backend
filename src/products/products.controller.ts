@@ -20,6 +20,12 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { LowStockDto } from './dto/low-stock.dto';
 import { UpdateStockDto } from './dto/update-stock.dto';
+import { CreateProductVariantDto } from './dto/create-product-variant.dto';
+import { UpdateProductVariantDto } from './dto/update-product-variant.dto';
+import { AuthenticatedUser } from '../auth/authenticated-user';
+import { RoleType } from '@prisma/client';
+
+type RequestWithAuthenticatedUser = { user: AuthenticatedUser };
 
 @ApiTags('Products')
 @ApiBearerAuth()
@@ -31,13 +37,36 @@ export class ProductsController {
 
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @Roles(RoleType.ADMIN)
   create(
     @Body() createProductDto: CreateProductDto,
   ) {
     return this.productsService.create(
       createProductDto,
     );
+  }
+
+  @Post(':id/variants')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleType.ADMIN)
+  createVariant(
+    @Param('id') id: string,
+    @Req() req: RequestWithAuthenticatedUser,
+    @Body() dto: CreateProductVariantDto,
+  ) {
+    return this.productsService.createVariant(id, req.user.userId, dto);
+  }
+
+  @Patch(':id/variants/:variantId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleType.ADMIN)
+  updateVariant(
+    @Param('id') id: string,
+    @Param('variantId') variantId: string,
+    @Req() req: RequestWithAuthenticatedUser,
+    @Body() dto: UpdateProductVariantDto,
+  ) {
+    return this.productsService.updateVariant(id, variantId, req.user.userId, dto);
   }
 
   @Get()

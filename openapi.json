@@ -34,11 +34,32 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
+        "summary": "Register a customer account",
+        "tags": [
+          "Authentication"
+        ]
+      }
+    },
+    "/auth/resend-verification": {
+      "post": {
+        "operationId": "AuthController_resendVerification",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendVerificationDto"
+              }
+            }
           }
-        ],
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Request another email verification message",
         "tags": [
           "Authentication"
         ]
@@ -63,11 +84,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "Authenticate with email and password",
         "tags": [
           "Authentication"
         ]
@@ -92,11 +109,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "Rotate a refresh token and issue a new token pair",
         "tags": [
           "Authentication"
         ]
@@ -116,6 +129,7 @@
             "bearer": []
           }
         ],
+        "summary": "Revoke the current refresh session",
         "tags": [
           "Authentication"
         ]
@@ -145,6 +159,7 @@
             "bearer": []
           }
         ],
+        "summary": "Change the authenticated user password",
         "tags": [
           "Authentication"
         ]
@@ -169,11 +184,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "Request password-reset instructions",
         "tags": [
           "Authentication"
         ]
@@ -198,11 +209,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "Set a new password with a one-time reset token",
         "tags": [
           "Authentication"
         ]
@@ -227,11 +234,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "Verify an email address with a one-time token",
         "tags": [
           "Authentication"
         ]
@@ -251,6 +254,7 @@
             "bearer": []
           }
         ],
+        "summary": "Return the authenticated user identity",
         "tags": [
           "Authentication"
         ]
@@ -280,6 +284,7 @@
             "bearer": []
           }
         ],
+        "summary": "Create a user account (admin only)",
         "tags": [
           "Users"
         ]
@@ -297,6 +302,7 @@
             "bearer": []
           }
         ],
+        "summary": "List users (admin only)",
         "tags": [
           "Users"
         ]
@@ -316,6 +322,7 @@
             "bearer": []
           }
         ],
+        "summary": "Get the authenticated user profile",
         "tags": [
           "Users"
         ]
@@ -343,6 +350,7 @@
             "bearer": []
           }
         ],
+        "summary": "Update the authenticated user profile",
         "tags": [
           "Users"
         ]
@@ -371,6 +379,7 @@
             "bearer": []
           }
         ],
+        "summary": "Get a user by ID (admin only)",
         "tags": [
           "Users"
         ]
@@ -407,6 +416,7 @@
             "bearer": []
           }
         ],
+        "summary": "Update a user by ID (admin only)",
         "tags": [
           "Users"
         ]
@@ -433,6 +443,7 @@
             "bearer": []
           }
         ],
+        "summary": "Delete a user by ID (admin only)",
         "tags": [
           "Users"
         ]
@@ -462,6 +473,7 @@
             "bearer": []
           }
         ],
+        "summary": "Create a role (admin only)",
         "tags": [
           "Roles"
         ]
@@ -474,11 +486,7 @@
             "description": ""
           }
         },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "List available roles",
         "tags": [
           "Roles"
         ]
@@ -517,6 +525,7 @@
             "bearer": []
           }
         ],
+        "summary": "Update a role (admin only)",
         "tags": [
           "Roles"
         ]
@@ -543,6 +552,7 @@
             "bearer": []
           }
         ],
+        "summary": "Delete a role (admin only)",
         "tags": [
           "Roles"
         ]
@@ -743,6 +753,90 @@
       "get": {
         "operationId": "ProductsController_findAll",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}/variants": {
+      "post": {
+        "operationId": "ProductsController_createVariant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductVariantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Products"
+        ]
+      }
+    },
+    "/products/{id}/variants/{variantId}": {
+      "patch": {
+        "operationId": "ProductsController_updateVariant",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductVariantDto"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": ""
@@ -1330,7 +1424,16 @@
       },
       "post": {
         "operationId": "OrdersController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1494,6 +1597,82 @@
         },
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/orders/admin/{id}/cod-collection": {
+      "post": {
+        "operationId": "OrdersController_recordCodCollection",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCodCollectionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Orders"
+        ]
+      }
+    },
+    "/orders/checkout": {
+      "post": {
+        "operationId": "OrdersController_checkout",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": ""
           }
         },
@@ -2565,6 +2744,19 @@
           "password"
         ]
       },
+      "ResendVerificationDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "john@example.com",
+            "description": "Email address for verification recovery"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -2980,6 +3172,58 @@
           "categoryId"
         ]
       },
+      "CreateProductVariantDto": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "string",
+            "enum": [
+              "S",
+              "M",
+              "L",
+              "XL",
+              "XXL"
+            ]
+          },
+          "stock": {
+            "type": "number",
+            "minimum": 0,
+            "example": 8
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required when initial stock is greater than zero.",
+            "maxLength": 500,
+            "example": "Opening inventory received"
+          }
+        },
+        "required": [
+          "size",
+          "stock"
+        ]
+      },
+      "UpdateProductVariantDto": {
+        "type": "object",
+        "properties": {
+          "stock": {
+            "type": "number",
+            "minimum": 0
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required for stock changes; recorded in the inventory log.",
+            "maxLength": 500,
+            "example": "Cycle count correction"
+          }
+        }
+      },
       "UpdateStockDto": {
         "type": "object",
         "properties": {
@@ -3108,6 +3352,11 @@
             "type": "number",
             "example": 2,
             "description": "Quantity of the product to add"
+          },
+          "variantId": {
+            "type": "string",
+            "example": "ckc1s9k8j0002exm1x1cw9g99",
+            "description": "Required when the product has size variants"
           }
         },
         "required": [
@@ -3152,7 +3401,8 @@
               "PROCESSING",
               "SHIPPED",
               "DELIVERED",
-              "CANCELLED"
+              "CANCELLED",
+              "EXPIRED"
             ],
             "example": "PENDING",
             "description": "New order status"
@@ -3179,6 +3429,19 @@
         },
         "required": [
           "paymentStatus"
+        ]
+      },
+      "RecordCodCollectionDto": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "example": "CASH-RECEIPT-1042",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "reference"
         ]
       },
       "CreateOrderDto": {
@@ -3481,7 +3744,8 @@
               "PROCESSING",
               "SHIPPED",
               "DELIVERED",
-              "CANCELLED"
+              "CANCELLED",
+              "EXPIRED"
             ],
             "example": "SHIPPED",
             "description": "Updated shipping status"

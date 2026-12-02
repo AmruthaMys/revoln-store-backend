@@ -2,6 +2,7 @@ import {
     Body,
     Controller,
     Get,
+    Headers,
     Param,
     Patch,
     Post,
@@ -20,6 +21,10 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { RoleType } from '@prisma/client';
 import { CancelOrderDto } from './dto/cancel-order.dto';
+import { RecordCodCollectionDto } from './dto/record-cod-collection.dto';
+import { AuthenticatedUser } from '../auth/authenticated-user';
+
+type RequestWithAuthenticatedUser = { user: AuthenticatedUser };
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -29,7 +34,7 @@ export class OrdersController {
 
     @UseGuards(JwtAuthGuard)
     @Get()
-    findMyOrders(@Req() req: any) {
+    findMyOrders(@Req() req: RequestWithAuthenticatedUser) {
         return this.ordersService.findMyOrders(req.user.userId);
     }
 
@@ -49,7 +54,7 @@ export class OrdersController {
 
     @UseGuards(JwtAuthGuard)
     @Get(':id')
-    findOne(@Req() req: any, @Param('id') id: string) {
+    findOne(@Req() req: RequestWithAuthenticatedUser, @Param('id') id: string) {
         return this.ordersService.findOne(req.user.userId, id);
     }
 
@@ -70,22 +75,46 @@ export class OrdersController {
         return this.ordersService.updatePaymentStatus(id, dto);
     }
 
+    @UseGuards(JwtAuthGuard, RolesGuard)
+    @Roles(RoleType.ADMIN)
+    @Post('admin/:id/cod-collection')
+    recordCodCollection(
+        @Param('id') id: string,
+        @Req() req: RequestWithAuthenticatedUser,
+        @Body() dto: RecordCodCollectionDto,
+    ) {
+        return this.ordersService.recordCodCollection(id, req.user.userId, dto);
+    }
+
     @UseGuards(JwtAuthGuard)
-    @Post()
-    create(
-        @Req() req: any,
+    @Post('checkout')
+    checkout(
+        @Req() req: RequestWithAuthenticatedUser,
         @Body() createOrderDto: CreateOrderDto,
+        @Headers('idempotency-key') idempotencyKey: string,
     ) {
         return this.ordersService.create(
             req.user.userId,
             createOrderDto,
+            idempotencyKey,
         );
+    }
+
+    // Compatibility alias: all customer purchases now use the same idempotent COD checkout.
+    @UseGuards(JwtAuthGuard)
+    @Post()
+    create(
+        @Req() req: RequestWithAuthenticatedUser,
+        @Body() createOrderDto: CreateOrderDto,
+        @Headers('idempotency-key') idempotencyKey: string,
+    ) {
+        return this.ordersService.create(req.user.userId, createOrderDto, idempotencyKey);
     }
 
     @UseGuards(JwtAuthGuard)
     @Patch(':id/cancel')
     cancelOrder(
-        @Req() req: any,
+        @Req() req: RequestWithAuthenticatedUser,
         @Param('id') id: string,
         @Body() dto: CancelOrderDto,
     ) {

@@ -1,16 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OrderStatus } from '@prisma/client';
+import { OrderStatus, Prisma } from '@prisma/client';
 
 import { EmailService } from './email.service';
 import { OrderStatusNotificationDto } from './dto/order-status-notification.dto';
 import { ReturnNotificationDto } from './dto/return-notification.dto';
 import { SendEmailDto } from './dto/send-email.dto';
+import { EmailOutboxService } from './email-outbox.service';
 
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
 
-  constructor(private readonly emailService: EmailService) {}
+  constructor(
+    private readonly emailService: EmailService,
+    private readonly emailOutboxService: EmailOutboxService,
+  ) {}
+
+  validateOutboxConfiguration(): void {
+    this.emailOutboxService.validateConfiguration();
+  }
 
   async sendCustomEmail(dto: SendEmailDto) {
     this.logger.log(`Sending custom email to ${dto.to}`);
@@ -24,7 +32,7 @@ export class NotificationsService {
   }
 
   async sendWelcomeNotification(to: string, firstName: string) {
-    this.logger.log(`Sending welcome notification to ${to}`);
+    this.logger.log('Sending welcome notification.');
 
     return this.emailService.sendWelcomeEmail(to, firstName);
   }
@@ -34,9 +42,75 @@ export class NotificationsService {
     firstName: string,
     resetUrl: string,
   ) {
-    this.logger.log(`Sending password reset notification to ${to}`);
+    this.logger.log('Sending password reset notification.');
 
     return this.emailService.sendPasswordResetEmail(to, firstName, resetUrl);
+  }
+
+  async sendEmailVerificationNotification(
+    to: string,
+    firstName: string,
+    verificationUrl: string,
+  ) {
+    return this.emailService.sendEmailVerificationEmail(
+      to,
+      firstName,
+      verificationUrl,
+    );
+  }
+
+  enqueueWelcomeNotification(
+    to: string,
+    firstName: string,
+    transaction: Prisma.TransactionClient,
+  ) {
+    return this.emailOutboxService.enqueueMail(
+      {
+        to,
+        subject: 'Welcome to REVOLN',
+        template: 'welcome',
+        context: { firstName },
+      },
+      transaction,
+    );
+  }
+
+  enqueueEmailVerificationNotification(
+    to: string,
+    firstName: string,
+    verificationUrl: string,
+    expiresAt: Date,
+    transaction: Prisma.TransactionClient,
+  ) {
+    return this.emailOutboxService.enqueueMail(
+      {
+        to,
+        subject: 'Verify your REVOLN email',
+        template: 'email-verification',
+        context: { firstName, verificationUrl },
+      },
+      transaction,
+      expiresAt,
+    );
+  }
+
+  enqueuePasswordResetNotification(
+    to: string,
+    firstName: string,
+    resetUrl: string,
+    expiresAt: Date,
+    transaction: Prisma.TransactionClient,
+  ) {
+    return this.emailOutboxService.enqueueMail(
+      {
+        to,
+        subject: 'Reset your REVOLN password',
+        template: 'password-reset',
+        context: { firstName, resetUrl },
+      },
+      transaction,
+      expiresAt,
+    );
   }
 
   async sendOrderStatusNotification(dto: OrderStatusNotificationDto) {

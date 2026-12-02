@@ -21,16 +21,12 @@ export class ReturnsService {
 
   async createReturnRequest(userId: string, dto: CreateReturnRequestDto) {
     const order = await this.prisma.order.findUnique({
-      where: { id: dto.orderId },
+      where: { id: dto.orderId, userId },
       include: { user: true },
     });
 
     if (!order) {
       throw new NotFoundException('Order not found');
-    }
-
-    if (order.userId !== userId) {
-      throw new BadRequestException('You do not own this order');
     }
 
     if (order.status !== OrderStatus.DELIVERED) {
@@ -112,17 +108,13 @@ export class ReturnsService {
   }
 
   async findReturnRequest(userId: string, id: string) {
-    const returnRequest = await this.prisma.returnRequest.findUnique({
-      where: { id },
+    const returnRequest = await this.prisma.returnRequest.findFirst({
+      where: { id, userId },
       include: { order: true },
     });
 
     if (!returnRequest) {
       throw new NotFoundException('Return request not found');
-    }
-
-    if (returnRequest.userId !== userId) {
-      throw new BadRequestException('You do not own this return request');
     }
 
     return {
@@ -132,16 +124,12 @@ export class ReturnsService {
   }
 
   async cancelReturnRequest(userId: string, id: string) {
-    const returnRequest = await this.prisma.returnRequest.findUnique({
-      where: { id },
+    const returnRequest = await this.prisma.returnRequest.findFirst({
+      where: { id, userId },
     });
 
     if (!returnRequest) {
       throw new NotFoundException('Return request not found');
-    }
-
-    if (returnRequest.userId !== userId) {
-      throw new BadRequestException('You do not own this return request');
     }
 
     if (returnRequest.status !== ReturnStatus.PENDING) {
@@ -246,43 +234,90 @@ export class ReturnsService {
   }
 
   async markReturnReceived(id: string) {
-    const returnRequest = await this.ensureReturnRequestExists(id);
-
-    if (returnRequest.status !== ReturnStatus.APPROVED) {
-      throw new BadRequestException('Only approved requests can be marked as received');
-    }
-
-    const received = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.returnRequest.update({
-        where: { id },
+    const result = await this.prisma.$transaction(async (tx) => {
+      // The conditional update is the single-winner transition. PostgreSQL
+      // rechecks the status predicate after a concurrent updater commits.
+      const transition = await tx.returnRequest.updateMany({
+        where: { id, status: ReturnStatus.APPROVED },
         data: { status: ReturnStatus.RECEIVED },
       });
 
+      if (transition.count !== 1) {
+        const exists = await tx.returnRequest.findUnique({
+          where: { id },
+          select: { id: true },
+        });
+        if (!exists) throw new NotFoundException('Return request not found');
+        throw new BadRequestException('Only approved requests can be marked as received');
+      }
+
+      const receivedWithContext = await tx.returnRequest.findUnique({
+        where: { id },
+        include: {
+          order: { select: { orderNumber: true } },
+          user: { select: { email: true, firstName: true } },
+        },
+      });
+      if (!receivedWithContext)
+        throw new NotFoundException('Return request not found');
+
+      const { order, user, ...received } = receivedWithContext;
+
       const orderItems = await tx.orderItem.findMany({
-        where: { orderId: updated.orderId },
+        where: { orderId: received.orderId },
+      });
+      const reservations = await tx.inventoryReservation.findMany({
+        where: { orderId: received.orderId },
+        include: { variant: { select: { id: true, size: true } } },
       });
 
       for (const item of orderItems) {
-        await tx.product.update({
-          where: { id: item.productId },
-          data: { stock: { increment: item.quantity } },
-        });
+        const productReservations = reservations.filter(
+          (reservation) => reservation.productId === item.productId,
+        );
+        if (item.sizeSnapshot) {
+          const reservation = productReservations.find(
+            (entry) =>
+              entry.variantId && entry.variant?.size === item.sizeSnapshot,
+          );
+          if (!reservation?.variantId) {
+            throw new BadRequestException(
+              'Unable to identify the returned product size',
+            );
+          }
+          await tx.productVariant.update({
+            where: { id: reservation.variantId },
+            data: { stock: { increment: item.quantity } },
+          });
+        } else {
+          if (
+            productReservations.some((reservation) => reservation.variantId)
+          ) {
+            throw new BadRequestException(
+              'Unable to identify the returned product size',
+            );
+          }
+          await tx.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: item.quantity } },
+          });
+        }
       }
 
-      return updated;
+      return { received, order, user };
     });
 
     setImmediate(async () => {
       try {
         await this.notificationsService.sendReturnReceivedNotification({
-          to: returnRequest.user.email,
-          firstName: returnRequest.user.firstName,
-          orderNumber: returnRequest.order.orderNumber,
-          returnId: returnRequest.id,
+          to: result.user.email,
+          firstName: result.user.firstName,
+          orderNumber: result.order.orderNumber,
+          returnId: result.received.id,
         });
       } catch (error) {
         this.logger.error(
-          `Failed to send return received email for request ${returnRequest.id}`,
+          `Failed to send return received email for request ${result.received.id}`,
           error as Error,
         );
       }
@@ -290,7 +325,7 @@ export class ReturnsService {
 
     return {
       message: 'Return request marked as received successfully',
-      returnRequest: received,
+      returnRequest: result.received,
     };
   }
 

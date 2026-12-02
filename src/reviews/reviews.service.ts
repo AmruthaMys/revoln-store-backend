@@ -158,16 +158,12 @@ export class ReviewsService {
   }
 
   async deleteReview(userId: string, reviewId: string, isAdmin = false) {
-    const review = await this.prisma.review.findUnique({
-      where: { id: reviewId },
+    const review = await this.prisma.review.findFirst({
+      where: isAdmin ? { id: reviewId } : { id: reviewId, userId },
     });
 
     if (!review) {
       throw new NotFoundException('Review not found');
-    }
-
-    if (!isAdmin && review.userId !== userId) {
-      throw new BadRequestException('You can only delete your own review');
     }
 
     await this.prisma.review.delete({

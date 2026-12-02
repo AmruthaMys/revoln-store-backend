@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -67,7 +68,7 @@ export class CreateCouponDto {
     description: 'Maximum usage limit for the coupon',
   })
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(1)
   usageLimit?: number;
 
